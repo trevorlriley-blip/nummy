@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, FlatList, StyleSheet, Share } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, Button, IconButton } from 'react-native-paper';
+import { useAuth } from '../../../src/contexts/AuthContext';
 import { useRouter, useFocusEffect } from 'expo-router';
 
 import { useAppTheme } from '../../../src/hooks/useAppTheme';
@@ -13,6 +14,8 @@ export default function TestLogScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const [entries, setEntries] = useState<TestLogEntry[]>([]);
+  const { debugCorruptToken } = useAuth();
+  const [corrupted, setCorrupted] = useState(false);
 
   const load = useCallback(() => {
     getLog().then((e) => setEntries([...e].reverse()));
@@ -51,6 +54,18 @@ export default function TestLogScreen() {
       <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>
         {versionSummary()}
       </Text>
+      <Button
+        compact
+        mode="outlined"
+        icon="bug-outline"
+        style={{ marginHorizontal: spacing.md, marginTop: spacing.xs, alignSelf: 'flex-start' }}
+        onPress={async () => {
+          await debugCorruptToken();
+          setCorrupted(true);
+        }}
+      >
+        {corrupted ? 'Token broken: now run a scan' : 'Break my session token (test)'}
+      </Button>
       <FlatList
         data={entries}
         keyExtractor={(e, i) => `${e.at}-${i}`}

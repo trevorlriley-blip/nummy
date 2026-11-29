@@ -1,8 +1,9 @@
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useAuth } from '../contexts/AuthContext';
+import { useAiFetch } from './useAiFetch';
+import { alertAiFailure } from '../utils/aiAlert';
 import { usePantry } from '../contexts/PantryContext';
 import { PantryItem } from '../types/pantry';
 import { logEvent } from '../utils/testLog';
@@ -42,7 +43,7 @@ function toPhotos(assets: ImagePicker.ImagePickerAsset[]): Photo[] {
  */
 export function usePantryCapture() {
   const router = useRouter();
-  const { session } = useAuth();
+  const ai = useAiFetch();
   const { startDraft } = usePantry();
   const [isScanning, setIsScanning] = useState(false);
 
@@ -82,41 +83,18 @@ export function usePantryCapture() {
     return result.canceled ? [] : toPhotos(result.assets).slice(0, MAX_PHOTOS);
   };
 
-  const start = useCallback(async () => {
-    if (isScanning) return;
-    const source = await ask('Snap fridge & pantry', `Add up to ${MAX_PHOTOS} photos.`, [
-      'Take photo',
-      'Choose from library',
-      'Cancel',
-    ]);
-    if (source === 'Cancel') return;
-
+  // Photos are held in memory only, for the duration of the call and any Try again offered in an alert.
+  const scan = async (photos: Photo[]): Promise<void> => {
     setIsScanning(true);
     try {
-      const photos = source === 'Take photo' ? await takePhotos() : await chooseFromLibrary();
-      if (photos.length === 0) return;
-
-      const token = session?.access_token;
-      if (!token) {
-        Alert.alert('Please sign in again', 'Your session has expired. Sign out and back in, then try again.');
+      const result = await ai('scan-pantry', { images: photos });
+      if (!result.ok) {
+        alertAiFailure(result.failure, () => {
+          scan(photos);
+        });
         return;
       }
-
-      const res = await fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL ?? ''}/api/scan-pantry`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ images: photos }),
-      });
-
-      if (res.status === 401) {
-        Alert.alert('Please sign in again', 'Your session has expired. Sign out and back in, then try again.');
-        return;
-      }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        Alert.alert("Couldn't scan photos", data.error ?? 'Something went wrong. Please try again.');
-        return;
-      }
+      const data = await result.res.json().catch(() => ({}));
 
       const stamp = Date.now();
       const items: PantryItem[] = (data.items ?? []).map((it: Omit<PantryItem, 'id'>, i: number) => ({
@@ -132,11 +110,30 @@ export function usePantryCapture() {
       startDraft(items, data.useFirst ?? []);
       router.push('/(tabs)/grocery/pantry-review' as any);
     } catch {
-      Alert.alert("Couldn't scan photos", 'Check your connection and try again.');
+      alertAiFailure(
+        { reason: 'error', title: "Couldn't scan photos", message: 'Something went wrong. Please try again.' },
+        () => {
+          scan(photos);
+        }
+      );
     } finally {
       setIsScanning(false);
     }
-  }, [isScanning, session?.access_token, startDraft, router]);
+  };
+
+  const start = async () => {
+    if (isScanning) return;
+    const source = await ask('Snap fridge & pantry', `Add up to ${MAX_PHOTOS} photos.`, [
+      'Take photo',
+      'Choose from library',
+      'Cancel',
+    ]);
+    if (source === 'Cancel') return;
+
+    const photos = source === 'Take photo' ? await takePhotos() : await chooseFromLibrary();
+    if (photos.length === 0) return;
+    await scan(photos);
+  };
 
   return { start, isScanning };
 }

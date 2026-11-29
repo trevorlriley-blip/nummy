@@ -17,7 +17,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { useAppTheme } from '../../../src/hooks/useAppTheme';
 import { useMyRecipes } from '../../../src/contexts/MyRecipesContext';
 import { useUser } from '../../../src/contexts/UserContext';
-import { useAuth } from '../../../src/contexts/AuthContext';
+import { useAiFetch } from '../../../src/hooks/useAiFetch';
+import { alertAiFailure } from '../../../src/utils/aiAlert';
 import { spacing } from '../../../src/theme/spacing';
 import { Recipe, MealType, CuisineType } from '../../../src/types/recipe';
 
@@ -56,7 +57,7 @@ export default function AddRecipeScreen() {
   const { recipeId } = useLocalSearchParams<{ recipeId?: string }>();
   const { myRecipes, addMyRecipe, updateMyRecipe } = useMyRecipes();
   const { user } = useUser();
-  const { session } = useAuth();
+  const ai = useAiFetch();
 
   const isEditing = Boolean(recipeId);
   const existing = recipeId ? myRecipes.find((r) => r.id === recipeId) : undefined;
@@ -140,27 +141,21 @@ export default function AddRecipeScreen() {
   const doScan = async (base64: string, mimeType: string) => {
     setIsScanning(true);
     try {
-      const res = await fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL ?? ''}/api/scan-recipe`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-        },
-        body: JSON.stringify({ imageBase64: base64, mimeType }),
-      });
-      if (res.status === 401) {
-        Alert.alert('Please sign in again', 'Your session has expired. Sign out and back in, then try again.');
+      // The photo stays in memory so Try again doesn't need a new one; the form keeps whatever was typed.
+      const result = await ai('scan-recipe', { imageBase64: base64, mimeType });
+      if (!result.ok) {
+        alertAiFailure(result.failure, () => doScan(base64, mimeType));
         return;
       }
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        Alert.alert('Scan Failed', data.error || 'Could not extract a recipe. Try a clearer photo.');
+      const data = await result.res.json();
+      if (data.error) {
+        alertAiFailure({ reason: 'photo', title: "We couldn't read that photo", message: "We couldn't read that photo. Try more light, get closer, and photograph one page at a time." }, () => doScan(base64, mimeType));
         return;
       }
       prefillFromScan(data.recipe);
       Alert.alert('Recipe Scanned!', 'Review and edit the details below, then tap Save.');
     } catch {
-      Alert.alert('Scan Failed', 'Could not connect. Please try again.');
+      alertAiFailure({ reason: 'error', title: 'Something went wrong', message: 'Something went wrong. Please try again.' }, () => doScan(base64, mimeType));
     } finally {
       setIsScanning(false);
     }

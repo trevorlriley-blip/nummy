@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import { useRouter } from 'expo-router';
 import { ChatMessage, QuickReply, AgentChatRequest, AgentResponse, AgentUserContext } from '../types/agent';
-import { useAuth } from './AuthContext';
+import { useAiFetch } from '../hooks/useAiFetch';
 import { useUser } from './UserContext';
 import { useMealPlan } from './MealPlanContext';
 import { useFeedback } from './FeedbackContext';
@@ -23,7 +23,6 @@ interface AgentContextValue {
 
 const AgentContext = createContext<AgentContextValue | undefined>(undefined);
 
-const SIGN_IN_AGAIN = 'Please sign in again — your session has expired. Sign out and back in, then try again.';
 
 const DEFAULT_QUICK_REPLIES: QuickReply[] = [
   { label: 'Plan all 7 days', message: 'Plan meals for every day this week' },
@@ -42,7 +41,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
   const [generationError, setGenerationError] = useState<string | null>(null);
 
   const router = useRouter();
-  const { session } = useAuth();
+  const ai = useAiFetch();
   const { user } = useUser();
   const { setDraftPlan, draftRejections } = useMealPlan();
   const { getFeedbackSummaries } = useFeedback();
@@ -102,17 +101,21 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
           customRecipes: myRecipes.length > 0 ? myRecipes : undefined,
         };
 
-        const response = await fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL ?? ''}/api/agent/chat`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-          },
-          body: JSON.stringify(chatRequest),
-        });
-
-        if (response.status === 401) throw new Error(SIGN_IN_AGAIN);
-        const data = (await response.json()) as AgentResponse;
+        const result = await ai('agent/chat', chatRequest);
+        if (!result.ok) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `msg-${Date.now()}-error`,
+              role: 'assistant',
+              content: result.failure.message,
+              timestamp: new Date().toISOString(),
+            },
+          ]);
+          setQuickReplies([{ label: 'Try again', message: text }]);
+          return;
+        }
+        const data = (await result.res.json()) as AgentResponse;
 
         const assistantMessage: ChatMessage = {
           id: `msg-${Date.now()}-assistant`,
@@ -144,10 +147,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         const errorMessage: ChatMessage = {
           id: `msg-${Date.now()}-error`,
           role: 'assistant',
-          content:
-            error instanceof Error && error.message === SIGN_IN_AGAIN
-              ? SIGN_IN_AGAIN
-              : 'Sorry, I had trouble connecting. Please check your connection and try again.',
+          content: 'Something went wrong. Please try again.',
           timestamp: new Date().toISOString(),
         };
         setMessages((prev) => [...prev, errorMessage]);
@@ -156,7 +156,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         setIsLoading(false);
       }
     },
-    [messages, buildUserContext, addRecipes, setDraftPlan, router, session?.access_token]
+    [messages, buildUserContext, addRecipes, setDraftPlan, router, ai]
   );
 
   const generateFromWizard = useCallback(
@@ -172,17 +172,12 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
           customRecipes: myRecipes.length > 0 ? myRecipes : undefined,
         };
 
-        const response = await fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL ?? ''}/api/agent/chat`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-          },
-          body: JSON.stringify(chatRequest),
-        });
-
-        if (response.status === 401) throw new Error(SIGN_IN_AGAIN);
-        const data = (await response.json()) as AgentResponse;
+        const result = await ai('agent/chat', chatRequest);
+        if (!result.ok) {
+          setGenerationError(result.failure.message);
+          return;
+        }
+        const data = (await result.res.json()) as AgentResponse;
 
         // Register extra searched recipes as swap alternatives
         if (data.extraRecipes?.length) {
@@ -203,13 +198,12 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (error) {
         console.error('Wizard generation error:', error);
-        const msg = error instanceof Error ? error.message : String(error);
-        setGenerationError(msg === SIGN_IN_AGAIN ? msg : `Connection error: ${msg}`);
+        setGenerationError('Something went wrong. Please try again.');
       } finally {
         setIsGenerating(false);
       }
     },
-    [buildUserContext, addRecipes, setDraftPlan, router, session?.access_token]
+    [buildUserContext, addRecipes, setDraftPlan, router, ai]
   );
 
   const resetChat = useCallback(() => {

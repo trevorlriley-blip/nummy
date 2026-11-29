@@ -7,7 +7,7 @@ import { useMealPlan } from './MealPlanContext';
 import { STORAGE_KEYS, saveToStorage, loadFromStorage } from '../utils/storage';
 import { markHaveIt, SNAPSHOT_MAX_AGE_MS } from '../utils/pantryMatch';
 import { logEvent } from '../utils/testLog';
-import { useAuth } from './AuthContext';
+import { useAiFetch } from '../hooks/useAiFetch';
 import { usePantry } from './PantryContext';
 import { useOrdering } from './OrderingContext';
 import { addExtras } from '../utils/orderList';
@@ -40,14 +40,14 @@ const GroceryListContext = createContext<GroceryListContextValue | undefined>(un
 
 export function GroceryListProvider({ children }: { children: React.ReactNode }) {
   const { currentPlan } = useMealPlan();
-  const { session } = useAuth();
+  const ai = useAiFetch();
   const { snapshot } = usePantry();
   const { staples, requests, ready: orderingReady } = useOrdering();
   // Latest values for use inside async callbacks
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
-  const tokenRef = useRef(session?.access_token);
-  tokenRef.current = session?.access_token;
+  const aiRef = useRef(ai);
+  aiRef.current = ai;
   const [groceryLists, setGroceryLists] = useState<Record<string, GroceryList>>({
     [sampleGroceryList.mealPlanId]: sampleGroceryList,
   });
@@ -92,15 +92,9 @@ export function GroceryListProvider({ children }: { children: React.ReactNode })
     );
 
     setIsConsolidating(true);
-    fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL ?? ''}/api/consolidate-grocery`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(tokenRef.current ? { Authorization: `Bearer ${tokenRef.current}` } : {}),
-      },
-      body: JSON.stringify({ items: allItems }),
-    })
-      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+    // Runs in the background: on any failure the basic list stays, and aiFetch logs ai_error.
+    aiRef.current('consolidate-grocery', { items: allItems })
+      .then((result) => (result.ok ? result.res.json() : Promise.reject(result.failure.reason)))
       .then((data: { groups: MergeGroup[] }) => {
         if (data.groups?.length) {
           const consolidated = applyRecentSnapshot(applyConsolidation(basicList, data.groups), 'consolidated');
