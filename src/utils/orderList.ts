@@ -1,6 +1,6 @@
 import { GroceryItem, GroceryList, GrocerySection } from '../types/groceryList';
 import { BrandPreference, BRAND_LABELS, GroceryRequest, Staple } from '../types/ordering';
-import { StoreSection } from '../types/recipe';
+import { Recipe, StoreSection } from '../types/recipe';
 import { SECTION_DISPLAY_NAMES } from './groceryListGenerator';
 import { markHaveIt, namesMatch, normalizeName } from './pantryMatch';
 
@@ -138,4 +138,80 @@ export function formatOrderText(
     }
   }
   return lines.join('\n');
+}
+
+/** True when any item on the list is already there because of this recipe. */
+export function recipeOnList(list: GroceryList | null, recipeId: string): boolean {
+  return !!list && list.sections.some((s) => s.items.some((i) => i.fromRecipeIds.includes(recipeId)));
+}
+
+const sameUnit = (a: string, b: string) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+
+/**
+ * Adds one recipe's ingredients to a list: an item with the same name and unit gets its quantity
+ * increased, anything else becomes a new item. New items are matched against the pantry.
+ * Returns the same list (added: 0) if the recipe is already on it, so tapping twice can't double anything.
+ */
+export function addRecipeIngredients(
+  list: GroceryList,
+  recipe: Recipe,
+  pantryNames: string[] | null
+): { list: GroceryList; added: number; merged: number; haveIt: number } {
+  if (recipeOnList(list, recipe.id)) return { list, added: 0, merged: 0, haveIt: 0 };
+
+  let merged = 0;
+  const touched = new Set<string>();
+  let sections: GrocerySection[] = list.sections.map((section) => ({
+    ...section,
+    items: section.items.map((item) => ({ ...item })),
+  }));
+  const additions: GroceryItem[] = [];
+
+  recipe.ingredients.forEach((ing, idx) => {
+    const hit = sections
+      .flatMap((s) => s.items)
+      .find((i) => namesMatch(i.name, ing.name) && sameUnit(i.unit, ing.unit) && !touched.has(i.id));
+    if (hit) {
+      hit.quantity = Math.round((hit.quantity + ing.quantity) * 100) / 100;
+      hit.estimatedCost = Math.round((hit.estimatedCost + ing.estimatedCostUSD) * 100) / 100;
+      hit.fromRecipeIds = [...hit.fromRecipeIds, recipe.id];
+      touched.add(hit.id);
+      merged++;
+      return;
+    }
+    additions.push({
+      id: `gi-r-${recipe.id}-${idx}`,
+      name: ing.name,
+      quantity: Math.round(ing.quantity * 100) / 100,
+      unit: ing.unit,
+      category: ing.category,
+      estimatedCost: Math.round(ing.estimatedCostUSD * 100) / 100,
+      isChecked: false,
+      fromRecipeIds: [recipe.id],
+    });
+  });
+
+  if (additions.length > 0) {
+    const byCategory = new Map<StoreSection, GroceryItem[]>();
+    for (const item of additions) byCategory.set(item.category, [...(byCategory.get(item.category) ?? []), item]);
+    sections = sections.map((s) => {
+      const extra = byCategory.get(s.category);
+      if (!extra) return s;
+      byCategory.delete(s.category);
+      return { ...s, items: [...s.items, ...extra] };
+    });
+    for (const [category, items] of byCategory) {
+      sections.push({ category, displayName: SECTION_DISPLAY_NAMES[category] ?? category, items, sectionTotal: 0 });
+    }
+    sections.sort((a, b) => SECTION_ORDER.indexOf(a.category) - SECTION_ORDER.indexOf(b.category));
+  }
+
+  let next = withTotals(list, sections);
+  let haveIt = 0;
+  if (pantryNames && additions.length > 0) {
+    const result = markHaveIt(next, pantryNames, new Set(additions.map((a) => a.id)));
+    next = result.list;
+    haveIt = result.count;
+  }
+  return { list: next, added: additions.length, merged, haveIt };
 }

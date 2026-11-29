@@ -7,6 +7,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
+  /** Recipes this assistant message recommends (matched by title), each offered with actions. */
+  ideas?: Recipe[];
 }
 
 export interface QuickReply {

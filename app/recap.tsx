@@ -157,10 +157,9 @@ export default function RecapScreen() {
   };
 
   const openUseItUp = (name: string) => {
-    logEvent('use_it_up_opened', { item: name, from: 'recap' });
     router.push({
       pathname: '/agent',
-      params: { initialMessage: `Give me 3 family dinner ideas that use up ${name}.` },
+      params: { initialMessage: `Give me 3 family dinner ideas that use up ${name}.`, source: 'recap', items: name },
     } as any);
   };
 

@@ -10,7 +10,8 @@ import { logEvent } from '../utils/testLog';
 import { useAiFetch } from '../hooks/useAiFetch';
 import { usePantry } from './PantryContext';
 import { useOrdering } from './OrderingContext';
-import { addExtras } from '../utils/orderList';
+import { addExtras, addRecipeIngredients } from '../utils/orderList';
+import { Recipe } from '../types/recipe';
 
 interface MergeGroup {
   ids: string[];
@@ -28,6 +29,8 @@ interface GroceryListContextValue {
   /** Marks items matching the given pantry names as haveIt (replacing earlier matches). Returns the match count. */
   applyPantryMatch: (pantryNames: string[]) => number;
   setItemHaveIt: (itemId: string, haveIt: boolean) => void;
+  /** Adds a recipe's ingredients to the current list. `no-list` = there is no plan/list for the viewed week. */
+  addRecipeToList: (recipe: Recipe) => { status: 'added' | 'already' | 'no-list'; added: number; merged: number; haveIt: number };
   haveItItems: GroceryItem[];
   haveItCount: number;
   checkedCount: number;
@@ -106,6 +109,8 @@ export function GroceryListProvider({ children }: { children: React.ReactNode })
   }, [currentPlan?.id]);
 
   const groceryList = currentPlan ? (groceryLists[currentPlan.id] ?? null) : null;
+  const groceryListRef = useRef(groceryList);
+  groceryListRef.current = groceryList;
 
   const updateCurrentList = useCallback(
     (updater: (list: GroceryList) => GroceryList) => {
@@ -137,6 +142,21 @@ export function GroceryListProvider({ children }: { children: React.ReactNode })
       if (fresh && matched > 0) logEvent('list_matched', { count: matched, auto: true, stage: 'extras' });
     }
   }, [orderingReady, staples, requests, isConsolidating, groceryList?.id]);
+
+  const addRecipeToList = useCallback(
+    (recipe: Recipe) => {
+      const list = groceryListRef.current;
+      if (!list) return { status: 'no-list' as const, added: 0, merged: 0, haveIt: 0 };
+      const snap = snapshotRef.current;
+      const fresh = snap && Date.now() - Date.parse(snap.takenAt) <= SNAPSHOT_MAX_AGE_MS;
+      const result = addRecipeIngredients(list, recipe, fresh ? snap.items.map((i) => i.name) : null);
+      if (result.list === list) return { status: 'already' as const, added: 0, merged: 0, haveIt: 0 };
+      groceryListRef.current = result.list;
+      updateCurrentList(() => result.list);
+      return { status: 'added' as const, added: result.added, merged: result.merged, haveIt: result.haveIt };
+    },
+    [updateCurrentList]
+  );
 
   const toggleItemChecked = useCallback(
     (itemId: string) => {
@@ -229,6 +249,7 @@ export function GroceryListProvider({ children }: { children: React.ReactNode })
         uncheckAll,
         applyPantryMatch,
         setItemHaveIt,
+        addRecipeToList,
         haveItItems,
         haveItCount: haveItItems.length,
         checkedCount,

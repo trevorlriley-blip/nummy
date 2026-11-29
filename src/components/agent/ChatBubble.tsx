@@ -3,6 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useAppTheme } from '../../hooks/useAppTheme';
 import { ChatMessage } from '../../types/agent';
+import { IdeaCards } from './IdeaCards';
 import { spacing } from '../../theme/spacing';
 
 interface ChatBubbleProps {
@@ -14,25 +15,28 @@ export function ChatBubble({ message }: ChatBubbleProps) {
   const isUser = message.role === 'user';
 
   return (
-    <View style={[styles.row, isUser && styles.rowUser]}>
-      <View
-        style={[
-          styles.bubble,
-          {
-            backgroundColor: isUser ? theme.colors.primary : theme.colors.surfaceVariant,
-            borderBottomRightRadius: isUser ? 4 : 16,
-            borderBottomLeftRadius: isUser ? 16 : 4,
-          },
-        ]}
-      >
-        <Text
-          variant="bodyMedium"
-          style={{ color: isUser ? theme.colors.onPrimary : theme.colors.onSurface }}
+    <>
+      <View style={[styles.row, isUser && styles.rowUser]}>
+        <View
+          style={[
+            styles.bubble,
+            {
+              backgroundColor: isUser ? theme.colors.primary : theme.colors.surfaceVariant,
+              borderBottomRightRadius: isUser ? 4 : 16,
+              borderBottomLeftRadius: isUser ? 16 : 4,
+            },
+          ]}
         >
-          {message.content}
-        </Text>
+          <Text
+            variant="bodyMedium"
+            style={{ color: isUser ? theme.colors.onPrimary : theme.colors.onSurface }}
+          >
+            {message.content}
+          </Text>
+        </View>
       </View>
-    </View>
+      {!isUser && message.ideas && message.ideas.length > 0 && <IdeaCards ideas={message.ideas} />}
+    </>
   );
 }
 

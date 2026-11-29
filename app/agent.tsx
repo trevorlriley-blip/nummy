@@ -12,13 +12,14 @@ import { QuickReplyBar } from '../src/components/agent/QuickReplyBar';
 import { ChatInput } from '../src/components/agent/ChatInput';
 import { spacing } from '../src/theme/spacing';
 import type { ChatMessage } from '../src/types/agent';
+import { logEvent } from '../src/utils/testLog';
 
 export default function AgentScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const { messages, isLoading, quickReplies, sendMessage, resetChat } = useAgent();
   const flatListRef = useRef<FlatList>(null);
-  const { initialMessage } = useLocalSearchParams<{ initialMessage?: string }>();
+  const { initialMessage, source, items } = useLocalSearchParams<{ initialMessage?: string; source?: string; items?: string }>();
   const [resetDone, setResetDone] = useState(false);
   const initialSent = useRef(false);
 
@@ -32,6 +33,7 @@ export default function AgentScreen() {
   useEffect(() => {
     if (resetDone && initialMessage && !initialSent.current) {
       initialSent.current = true;
+      logEvent('use_it_up_opened', { source: source ?? 'unknown', ...(items ? { items } : {}) });
       sendMessage(initialMessage);
     }
   }, [resetDone]);
@@ -56,6 +58,8 @@ export default function AgentScreen() {
     router.back();
   }, [router]);
 
+  const backLabel = source === 'grocery' ? 'Back to Grocery' : source === 'recap' ? 'Back to recap' : 'Back';
+
   const renderMessage = useCallback(
     ({ item }: { item: ChatMessage }) => <ChatBubble message={item} />,
     []
@@ -72,8 +76,17 @@ export default function AgentScreen() {
       >
         {/* Header */}
         <View style={[styles.header, { borderBottomColor: theme.colors.outlineVariant }]}>
-          <Pressable onPress={handleClose} hitSlop={12}>
-            <MaterialCommunityIcons name="close" size={24} color={theme.colors.onBackground} />
+          <Pressable
+            onPress={handleClose}
+            hitSlop={12}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel={backLabel}
+          >
+            <MaterialCommunityIcons name="chevron-left" size={28} color={theme.colors.primary} />
+            <Text style={[styles.backText, { color: theme.colors.primary }]} numberOfLines={1}>
+              {backLabel}
+            </Text>
           </Pressable>
           <Text
             style={[
@@ -83,7 +96,7 @@ export default function AgentScreen() {
           >
             {initialMessage ? 'Use it up' : 'Plan Your Week'}
           </Text>
-          <View style={styles.headerRight} />
+          <View style={styles.headerSide} />
         </View>
 
         {/* Messages */}
@@ -145,8 +158,20 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
   },
-  headerRight: {
-    width: 24,
+  headerSide: {
+    flex: 1,
+  },
+  backButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    marginLeft: -8,
+  },
+  backText: {
+    fontSize: 16,
+    fontWeight: '600',
+    flexShrink: 1,
   },
   messageList: {
     paddingTop: spacing.md,

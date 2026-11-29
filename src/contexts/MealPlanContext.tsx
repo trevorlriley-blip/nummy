@@ -4,7 +4,7 @@ import { Recipe, MealType } from '../types/recipe';
 import { UserPreferences } from '../types/user';
 import { sampleWeeklyPlan } from '../data/mealPlan';
 import { sampleRecipes } from '../data/recipes';
-import { format, addDays } from 'date-fns';
+import { format, addDays, parseISO } from 'date-fns';
 import { STORAGE_KEYS, saveToStorage, loadFromStorage } from '../utils/storage';
 import { useRecipes } from './RecipeContext';
 
@@ -24,6 +24,8 @@ interface MealPlanContextValue {
   goToNextWeek: () => void;
   generateNewPlan: (preferences: UserPreferences) => void;
   swapMeal: (plannedMealId: string, newRecipeId: string) => void;
+  /** Puts a recipe on a night of the viewed plan: replaces that night's dinner, or adds one. Returns what happened. */
+  addMealToDate: (date: string, recipe: Recipe, servings: number) => 'added' | 'replaced' | 'no-plan';
   markMealCompleted: (plannedMealId: string) => void;
   getPlannedMeal: (id: string) => PlannedMeal | undefined;
   getMealsForDate: (date: string) => PlannedMeal[];
@@ -362,6 +364,52 @@ export function MealPlanProvider({ children }: { children: React.ReactNode }) {
     );
   }, [selectedIndex]);
 
+  const addMealToDate = useCallback(
+    (date: string, recipe: Recipe, servings: number): 'added' | 'replaced' | 'no-plan' => {
+      const plan = plans[selectedIndex];
+      if (!plan) return 'no-plan';
+      addRecipes([recipe]);
+      const hadDinner = plan.days.some((d) => d.date === date && d.meals.some((m) => m.mealType === 'dinner'));
+      setPlans((prev) =>
+        prev.map((p, i) => {
+          if (i !== selectedIndex) return p;
+          const dayExists = p.days.some((d) => d.date === date);
+          const days = dayExists
+            ? p.days
+            : [...p.days, { date, dayOfWeek: format(parseISO(date), 'EEEE'), meals: [] as PlannedMeal[] }].sort((a, b) =>
+                a.date.localeCompare(b.date)
+              );
+          return recalcPlanTotals({
+            ...p,
+            days: days.map((day) => {
+              if (day.date !== date) return day;
+              const dinner = day.meals.find((m) => m.mealType === 'dinner');
+              if (dinner) {
+                return {
+                  ...day,
+                  meals: day.meals.map((m) =>
+                    m === dinner ? { ...m, recipe, servings, isCompleted: false, feedbackId: undefined } : m
+                  ),
+                };
+              }
+              const meal: PlannedMeal = {
+                id: `pm-${date}-dinner-${Date.now()}`,
+                mealType: 'dinner',
+                recipe,
+                servings,
+                date,
+                isCompleted: false,
+              };
+              return { ...day, meals: [...day.meals, meal] };
+            }),
+          });
+        })
+      );
+      return hadDinner ? 'replaced' : 'added';
+    },
+    [plans, selectedIndex, addRecipes]
+  );
+
   const markMealCompleted = useCallback((plannedMealId: string) => {
     setPlans((prev) =>
       prev.map((plan, i) => {
@@ -413,6 +461,7 @@ export function MealPlanProvider({ children }: { children: React.ReactNode }) {
         goToNextWeek,
         generateNewPlan,
         swapMeal,
+        addMealToDate,
         markMealCompleted,
         getPlannedMeal,
         getMealsForDate,

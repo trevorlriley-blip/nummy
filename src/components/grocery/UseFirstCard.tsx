@@ -30,15 +30,28 @@ export function UseFirstCard() {
   if (useFirstItems.length === 0) return null;
 
   const open = (item: PantryItem) => {
-    logEvent('use_it_up_opened', { item: item.name });
+    logEvent('use_first_item_tapped', { item: item.name });
     setSelected(item);
+  };
+
+  const openAgent = (message: string, items: string[]) => {
+    router.push({
+      pathname: '/agent',
+      params: { initialMessage: message, source: 'grocery', items: items.join(', ') },
+    } as any);
   };
 
   const askNummy = () => {
     if (!selected) return;
-    const message = `Give me 3 family dinner ideas that use up ${selected.name}.`;
+    const name = selected.name;
     setSelected(null);
-    router.push({ pathname: '/agent', params: { initialMessage: message } } as any);
+    openAgent(`Give me 3 family dinner ideas that use up ${name}.`, [name]);
+  };
+
+  const askForAll = () => {
+    const names = useFirstItems.map((i) => i.name).slice(0, 6);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    openAgent(`Give me 3 family dinner ideas that use up ${list}.`, names);
   };
 
   const openRecipe = (id: string) => {
@@ -70,6 +83,12 @@ export function UseFirstCard() {
             </Pressable>
           ))}
         </View>
+        <Text variant="bodySmall" style={{ color: theme.colors.onTertiaryContainer }}>
+          Tap an item to see matching recipes.
+        </Text>
+        <Button mode="contained" icon="chat-processing-outline" onPress={askForAll}>
+          Use-first ideas from Nummy
+        </Button>
       </View>
 
       <Modal transparent animationType="fade" visible={!!selected} onRequestClose={() => setSelected(null)}>

@@ -8,6 +8,8 @@ import { useFeedback } from './FeedbackContext';
 import { useRecipes } from './RecipeContext';
 import { useMyRecipes } from './MyRecipesContext';
 import { buildWizardPrompt } from '../utils/wizardPromptBuilder';
+import { matchIdeas } from '../utils/ideaMatch';
+import { logEvent } from '../utils/testLog';
 import { format } from 'date-fns';
 
 interface AgentContextValue {
@@ -117,11 +119,18 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
         }
         const data = (await result.res.json()) as AgentResponse;
 
+        // Recipes the text actually recommends (the server also sends everything it searched).
+        const ideas = data.plan ? [] : matchIdeas(data.message ?? '', data.extraRecipes ?? []);
+        if (!data.plan && (data.extraRecipes?.length ?? 0) > 0) {
+          logEvent('ideas_shown', { matched: ideas.length, available: data.extraRecipes?.length ?? 0 });
+        }
+
         const assistantMessage: ChatMessage = {
           id: `msg-${Date.now()}-assistant`,
           role: 'assistant',
           content: data.message,
           timestamp: new Date().toISOString(),
+          ...(ideas.length > 0 ? { ideas } : {}),
         };
 
         setMessages((prev) => [...prev, assistantMessage]);

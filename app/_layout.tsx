@@ -77,7 +77,13 @@ function RootLayoutNav() {
         />
         <Stack.Screen
           name="agent"
-          options={{ presentation: 'fullScreenModal', headerShown: false }}
+          options={({ route }) => ({
+            headerShown: false,
+            // A normal push gives the iOS edge-swipe back. From the recap (itself a full-screen modal)
+            // it stays a modal, since pushing a card on top of a modal isn't something I can verify.
+            presentation: (route.params as { source?: string } | undefined)?.source === 'recap' ? 'fullScreenModal' : 'card',
+            gestureEnabled: true,
+          })}
         />
         <Stack.Screen
           name="recap"
