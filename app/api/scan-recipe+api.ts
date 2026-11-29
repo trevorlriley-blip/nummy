@@ -57,6 +57,25 @@ interface ScannedRecipe {
   error?: string;
 }
 
+/** Models sometimes wrap JSON in a code fence or add a sentence around it; take the JSON object either way. */
+function parseModelJson(text: string): ScannedRecipe | null {
+  const cleaned = text.replace(/```(?:json)?/gi, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const auth = await verifySupabaseUser(request);
@@ -76,7 +95,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const response = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2048,
+      max_tokens: 4096,
       messages: [
         {
           role: 'user',
@@ -100,10 +119,8 @@ export async function POST(request: Request): Promise<Response> {
 
     const rawText = response.content[0].type === 'text' ? response.content[0].text : '';
 
-    let scanned: ScannedRecipe;
-    try {
-      scanned = JSON.parse(rawText);
-    } catch {
+    const scanned = parseModelJson(rawText);
+    if (!scanned) {
       return Response.json({ error: 'Could not parse recipe from image' }, { status: 422 });
     }
 
